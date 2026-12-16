@@ -212,7 +212,7 @@ JointTrajectoryMonitorProperties::JointTrajectoryMonitorProperties(rviz_common::
   data_->legacy_joint_trajectory_topic_property = new rviz_common::properties::RosTopicProperty(
       "topic",
       "/joint_trajectory",
-      rosidl_generator_traits::data_type<trajectory_msgs::msg::JointTrajectory>(),
+      rosidl_generator_traits::name<trajectory_msgs::msg::JointTrajectory>(),
       "This will monitor this topic for trajectory_msgs::msg::JointTrajectory messages.",
       data_->legacy_main,
       SLOT(onLegacyJointTrajectoryTopicChanged()),
@@ -228,15 +228,15 @@ JointTrajectoryMonitorProperties::JointTrajectoryMonitorProperties(rviz_common::
                                                                     this);
   data_->tesseract_main->setDisableChildrenIfFalse(true);
 
-  data_->tesseract_joint_trajectory_topic_property = new rviz_common::properties::RosTopicProperty(
-      "Joint Trajectory Topic",
-      "/tesseract_trajectory",
-      rosidl_generator_traits::data_type<tesseract_msgs::msg::Trajectory>(),
-      "This will monitor this topic for tesseract_msgs::msg::Trajectory "
-      "messages.",
-      data_->tesseract_main,
-      SLOT(onTesseractJointTrajectoryTopicChanged()),
-      this);
+  data_->tesseract_joint_trajectory_topic_property =
+      new rviz_common::properties::RosTopicProperty("Joint Trajectory Topic",
+                                                    "/tesseract_trajectory",
+                                                    rosidl_generator_traits::name<tesseract_msgs::msg::Trajectory>(),
+                                                    "This will monitor this topic for tesseract_msgs::msg::Trajectory "
+                                                    "messages.",
+                                                    data_->tesseract_main,
+                                                    SLOT(onTesseractJointTrajectoryTopicChanged()),
+                                                    this);
 }
 
 JointTrajectoryMonitorProperties::~JointTrajectoryMonitorProperties()

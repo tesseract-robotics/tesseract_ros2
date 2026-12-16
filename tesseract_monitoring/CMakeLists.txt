@@ -141,3 +141,8 @@ ament_export_dependencies(
 )
 
 ament_package()
+
+if(TESSERACT_ENABLE_TESTING)
+  enable_testing()
+  add_subdirectory(test)
+endif()

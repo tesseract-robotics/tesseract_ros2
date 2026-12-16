@@ -563,6 +563,49 @@ TEST_F(TesseractROSUtilsUnit, toRosJointTrajectory)  // NOLINT
   EXPECT_EQ(ros_joint_trajectory, calculated_trajectory);
 }
 
+TEST_F(TesseractROSUtilsUnit, toRosJointTrajectoryOmitsMissingQuantities)  // NOLINT
+{
+  tesseract::scene_graph::SceneState env_state;
+  env_state.joints["joint1"] = 0;
+  env_state.joints["joint2"] = 0;
+
+  tesseract::common::JointState state;
+  state.joint_ids = { "joint1", "joint2" };
+  state.position.resize(2);
+  state.position << 1, 2;
+
+  // Position only
+  tesseract::common::JointTrajectory trajectory;
+  trajectory.push_back(state);
+  trajectory.push_back(state);
+
+  trajectory_msgs::msg::JointTrajectory msg = tesseract_rosutils::toMsg(trajectory, env_state);
+  ASSERT_EQ(msg.points.size(), 2U);
+  for (const auto& point : msg.points)
+  {
+    EXPECT_EQ(point.positions, (std::vector<double>{ 1, 2 }));
+    EXPECT_TRUE(point.velocities.empty());
+    EXPECT_TRUE(point.accelerations.empty());
+    EXPECT_TRUE(point.effort.empty());
+  }
+
+  // Velocity on the last state only: every point gets velocities, the other quantities stay empty
+  state.velocity.resize(2);
+  state.velocity << 3, 4;
+  trajectory.push_back(state);
+
+  msg = tesseract_rosutils::toMsg(trajectory, env_state);
+  ASSERT_EQ(msg.points.size(), 3U);
+  EXPECT_EQ(msg.points[0].velocities, (std::vector<double>{ 0, 0 }));
+  EXPECT_EQ(msg.points[1].velocities, (std::vector<double>{ 0, 0 }));
+  EXPECT_EQ(msg.points[2].velocities, (std::vector<double>{ 3, 4 }));
+  for (const auto& point : msg.points)
+  {
+    EXPECT_TRUE(point.accelerations.empty());
+    EXPECT_TRUE(point.effort.empty());
+  }
+}
+
 TEST_F(TesseractROSUtilsUnit, FromMsgJointStateToJointValues)  // NOLINT
 {
   sensor_msgs::msg::JointState msg;

@@ -102,25 +102,25 @@ EnvironmentMonitorProperties::EnvironmentMonitorProperties(rviz_common::Display*
   data_->environment_topic_property = new rviz_common::properties::RosTopicProperty(
       "Monitor Topic",
       "/tesseract_environment",
-      rosidl_generator_traits::data_type<tesseract_msgs::msg::EnvironmentState>(),
+      rosidl_generator_traits::name<tesseract_msgs::msg::EnvironmentState>(),
       "This will monitor this topic for environment changes.",
       data_->main_property,
       SLOT(onEnvironmentTopicChanged()),
       this);
 
-  data_->environment_snapshot_topic_property = new rviz_common::properties::RosTopicProperty(
-      "Snapshot Topic",
-      "/tesseract_environment_snapshot",
-      rosidl_generator_traits::data_type<tesseract_msgs::msg::Environment>(),
-      "This will monitor this topic for environment snapshots.",
-      data_->main_property,
-      SLOT(onEnvironmentSnapshotTopicChanged()),
-      this);
+  data_->environment_snapshot_topic_property =
+      new rviz_common::properties::RosTopicProperty("Snapshot Topic",
+                                                    "/tesseract_environment_snapshot",
+                                                    rosidl_generator_traits::name<tesseract_msgs::msg::Environment>(),
+                                                    "This will monitor this topic for environment snapshots.",
+                                                    data_->main_property,
+                                                    SLOT(onEnvironmentSnapshotTopicChanged()),
+                                                    this);
 
   data_->joint_state_topic_property =
       new rviz_common::properties::RosTopicProperty("Joint State Topic",
                                                     tesseract_monitoring::DEFAULT_JOINT_STATES_TOPIC.c_str(),
-                                                    rosidl_generator_traits::data_type<sensor_msgs::msg::JointState>(),
+                                                    rosidl_generator_traits::name<sensor_msgs::msg::JointState>(),
                                                     "This will monitor this topic for joint state changes.",
                                                     data_->main_property,
                                                     SLOT(onJointStateTopicChanged()),
@@ -144,6 +144,7 @@ void EnvironmentMonitorProperties::onInitialize(Ogre::SceneManager* scene_manage
   data_->node = std::make_shared<rclcpp::Node>(data_->parent->getNameStd() + "_EnvMonitor_Node",
                                                data_->rviz_node->get_fully_qualified_name());
   data_->environment_topic_property->initialize(ros_node_abstraction);
+  data_->environment_snapshot_topic_property->initialize(ros_node_abstraction);
   data_->joint_state_topic_property->initialize(ros_node_abstraction);
 
   data_->internal_node_executor = std::make_shared<rclcpp::executors::MultiThreadedExecutor>();

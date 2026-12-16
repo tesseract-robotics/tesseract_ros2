@@ -15,7 +15,10 @@ TESSERACT_COMMON_IGNORE_WARNINGS_PUSH
 TESSERACT_COMMON_IGNORE_WARNINGS_POP
 
 #include <tesseract/common/resource_locator.h>
+#include <tesseract/environment/commands/add_link_command.h>
 #include <tesseract/environment/environment.h>
+#include <tesseract/scene_graph/joint.h>
+#include <tesseract/scene_graph/link.h>
 #include <tesseract_monitoring/environment_monitor.h>
 
 using namespace std::chrono_literals;
@@ -159,6 +162,62 @@ TEST_F(EnvironmentMonitorTFUnit, StampNeverRunsAheadOfThePose)  // NOLINT
       EXPECT_NEAR(std::abs(link_1->transform.rotation.z), std::sin(MOVED_POSITION / 2), HALF_ANGLE_TOLERANCE);
     }
   }
+}
+
+TEST_F(EnvironmentMonitorTFUnit, StaticTransformsArePublishedOnlyOnChange)  // NOLINT
+{
+  startMonitor();
+
+  // Moving the robot does not change the static transforms
+  for (int i = 0; i < 10; ++i)
+  {
+    publishJointState(0.1 * i);
+    spinFor(100ms);
+  }
+  EXPECT_EQ(tf_static_.size(), 1U);
+
+  // Adding a fixed link does
+  tesseract::scene_graph::Joint joint("fixed_joint");
+  joint.parent_link_id = "base_link";
+  joint.child_link_id = "fixed_link";
+  joint.type = tesseract::scene_graph::JointType::FIXED;
+  ASSERT_TRUE(env_->applyCommand(
+      std::make_shared<tesseract::environment::AddLinkCommand>(tesseract::scene_graph::Link("fixed_link"), joint)));
+  EXPECT_TRUE(spinUntil([this] { return findChild(tf_static_.back(), "fixed_link") != nullptr; }, 2s));
+  spinFor(500ms);
+  EXPECT_EQ(tf_static_.size(), 2U);
+
+  // A late subscriber receives all of them
+  tf2_msgs::msg::TFMessage::ConstSharedPtr late;
+  auto late_sub = node_->create_subscription<tf2_msgs::msg::TFMessage>(
+      "/tf_static", rclcpp::QoS(1).transient_local(), [&late](tf2_msgs::msg::TFMessage::ConstSharedPtr msg) {
+        late = std::move(msg);
+      });
+  ASSERT_TRUE(spinUntil([&late] { return late != nullptr; }));
+  EXPECT_EQ(late->transforms.size(), tf_static_.back().transforms.size());
+}
+
+TEST_F(EnvironmentMonitorTFUnit, MovedFloatingJointIsRepublished)  // NOLINT
+{
+  tesseract::scene_graph::Joint joint("floating_joint");
+  joint.parent_link_id = "base_link";
+  joint.child_link_id = "floating_link";
+  joint.type = tesseract::scene_graph::JointType::FLOATING;
+  ASSERT_TRUE(env_->applyCommand(
+      std::make_shared<tesseract::environment::AddLinkCommand>(tesseract::scene_graph::Link("floating_link"), joint)));
+  startMonitor();
+
+  // Moves the link without changing the environment revision
+  tesseract::common::JointIdTransformMap floating_joints;
+  floating_joints["floating_joint"] = Eigen::Isometry3d(Eigen::Translation3d(1, 2, 3));
+  env_->setState(floating_joints);
+
+  EXPECT_TRUE(spinUntil(
+      [this] {
+        auto link = findChild(tf_static_.back(), "floating_link");
+        return link != nullptr && link->transform.translation.x == 1.0;
+      },
+      2s));
 }
 
 int main(int argc, char** argv)

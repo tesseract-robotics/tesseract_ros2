@@ -53,6 +53,9 @@ namespace tesseract_rosutils
 {
 static constexpr const char* NODE_ID = "tesseract_rosutils_plotting";
 
+/** @brief A zero stamp makes RViz use the latest available transform. TF usually lags behind the current time. */
+static const rclcpp::Time LATEST_TF_TIME{ 0 };
+
 ROSPlotting::ROSPlotting(std::string root_link, std::string topic_namespace)
   : root_link_(std::move(root_link)), topic_namespace_(std::move(topic_namespace))
 {
@@ -60,23 +63,26 @@ ROSPlotting::ROSPlotting(std::string root_link, std::string topic_namespace)
   char node_name[45];                                                                         // NOLINT
   snprintf(node_name, sizeof(node_name), "%s_%zx", NODE_ID, reinterpret_cast<size_t>(this));  // NOLINT
   internal_node_ = std::make_shared<rclcpp::Node>(node_name);
+
+  // Transient local so that subscribers which join late still receive what was plotted before
+  const rclcpp::QoS plotting_qos = rclcpp::QoS(20).transient_local();
   trajectory_pub_ = internal_node_->create_publisher<tesseract_msgs::msg::Trajectory>(topic_namespace_ + "/display_"
                                                                                                          "tesseract_"
                                                                                                          "trajectory",
-                                                                                      rclcpp::QoS(20));
+                                                                                      plotting_qos);
   collisions_pub_ = internal_node_->create_publisher<visualization_msgs::msg::MarkerArray>(topic_namespace_ + "/display"
                                                                                                               "_collisi"
                                                                                                               "ons",
-                                                                                           rclcpp::QoS(20));
+                                                                                           plotting_qos);
   arrows_pub_ = internal_node_->create_publisher<visualization_msgs::msg::MarkerArray>(topic_namespace_ + "/display_"
                                                                                                           "arrows",
-                                                                                       rclcpp::QoS(20));
+                                                                                       plotting_qos);
   axes_pub_ = internal_node_->create_publisher<visualization_msgs::msg::MarkerArray>(topic_namespace_ + "/display_axes",
-                                                                                     rclcpp::QoS(20));
+                                                                                     plotting_qos);
   tool_path_pub_ = internal_node_->create_publisher<visualization_msgs::msg::MarkerArray>(topic_namespace_ + "/display_"
                                                                                                              "tool_"
                                                                                                              "path",
-                                                                                          rclcpp::QoS(20));
+                                                                                          plotting_qos);
 
   internal_node_executor_ = std::make_shared<rclcpp::executors::SingleThreadedExecutor>();
   internal_node_spinner_ = std::make_shared<std::thread>([this]() {
@@ -295,8 +301,7 @@ void ROSPlotting::plotMarker(const tesseract::visualization::Marker& marker, std
     {
       const auto& m = dynamic_cast<const tesseract::visualization::ArrowMarker&>(marker);
       visualization_msgs::msg::MarkerArray msg;
-      auto arrow_marker_msg =
-          getMarkerArrowMsg(marker_counter_, root_link_, topic_namespace_, internal_node_->now(), m);
+      auto arrow_marker_msg = getMarkerArrowMsg(marker_counter_, root_link_, topic_namespace_, LATEST_TF_TIME, m);
       msg.markers.push_back(arrow_marker_msg);
       arrows_pub_->publish(msg);
       break;
@@ -305,7 +310,7 @@ void ROSPlotting::plotMarker(const tesseract::visualization::Marker& marker, std
     {
       const auto& m = dynamic_cast<const tesseract::visualization::AxisMarker&>(marker);
       visualization_msgs::msg::MarkerArray msg =
-          getMarkerAxisMsg(marker_counter_, root_link_, topic_namespace_, internal_node_->now(), m.axis, m.getScale());
+          getMarkerAxisMsg(marker_counter_, root_link_, topic_namespace_, LATEST_TF_TIME, m.axis, m.getScale());
       axes_pub_->publish(msg);
       break;
     }
@@ -318,14 +323,13 @@ void ROSPlotting::plotMarker(const tesseract::visualization::Marker& marker, std
 
       visualization_msgs::msg::MarkerArray msg;
       long cnt = 0;
-      auto time = internal_node_->now();
       for (const auto& s : m.toolpath)
       {
         std::string segment_ns = prefix_ns + "/segment_" + std::to_string(cnt++) + "/poses";
         for (const auto& p : s)
         {
           visualization_msgs::msg::MarkerArray msg_pose =
-              getMarkerAxisMsg(marker_counter_, root_link_, segment_ns, time, p, m.scale);
+              getMarkerAxisMsg(marker_counter_, root_link_, segment_ns, LATEST_TF_TIME, p, m.scale);
           msg.markers.insert(msg.markers.end(), msg_pose.markers.begin(), msg_pose.markers.end());
         }
       }
@@ -338,7 +342,7 @@ void ROSPlotting::plotMarker(const tesseract::visualization::Marker& marker, std
       if (!m.dist_results.empty())
       {
         visualization_msgs::msg::MarkerArray msg =
-            getContactResultsMarkerArrayMsg(marker_counter_, root_link_, topic_namespace_, internal_node_->now(), m);
+            getContactResultsMarkerArrayMsg(marker_counter_, root_link_, topic_namespace_, LATEST_TF_TIME, m);
         collisions_pub_->publish(msg);
       }
       break;

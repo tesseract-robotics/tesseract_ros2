@@ -9,6 +9,7 @@
 #include <tesseract_qt/common/environment_wrapper.h>
 
 #include <tesseract_monitoring/environment_monitor.h>
+#include <tesseract_rosutils/internal_node.h>
 #include <tesseract_rosutils/utils.h>
 
 #include <rclcpp/logging.hpp>
@@ -141,8 +142,8 @@ void EnvironmentMonitorProperties::onInitialize(Ogre::SceneManager* scene_manage
 {
   auto ros_node_abstraction = context->getRosNodeAbstraction().lock();
   data_->rviz_node = ros_node_abstraction->get_raw_node();
-  data_->node = std::make_shared<rclcpp::Node>(data_->parent->getNameStd() + "_EnvMonitor_Node",
-                                               data_->rviz_node->get_fully_qualified_name());
+  data_->node = tesseract_rosutils::createInternalNode(data_->parent->getNameStd() + "_EnvMonitor_Node",
+                                                       data_->rviz_node->get_fully_qualified_name());
   data_->environment_topic_property->initialize(ros_node_abstraction);
   data_->environment_snapshot_topic_property->initialize(ros_node_abstraction);
   data_->joint_state_topic_property->initialize(ros_node_abstraction);

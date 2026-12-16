@@ -10,6 +10,7 @@
 
 #include <trajectory_msgs/msg/joint_trajectory.hpp>
 #include <tesseract_msgs/msg/trajectory.hpp>
+#include <tesseract_rosutils/internal_node.h>
 #include <tesseract_rosutils/utils.h>
 
 #include <rviz_common/display.hpp>
@@ -250,8 +251,8 @@ void JointTrajectoryMonitorProperties::onInitialize(rviz_common::DisplayContext*
 {
   auto ros_node_abstraction = context->getRosNodeAbstraction().lock();
   data_->rviz_node = ros_node_abstraction->get_raw_node();
-  data_->node = std::make_shared<rclcpp::Node>(data_->parent->getNameStd() + "_JointTrajectory_Node",
-                                               data_->rviz_node->get_fully_qualified_name());
+  data_->node = tesseract_rosutils::createInternalNode(data_->parent->getNameStd() + "_JointTrajectory_Node",
+                                                       data_->rviz_node->get_fully_qualified_name());
 
   data_->legacy_joint_trajectory_topic_property->initialize(ros_node_abstraction);
   data_->tesseract_joint_trajectory_topic_property->initialize(ros_node_abstraction);

@@ -7,6 +7,7 @@ TESSERACT_COMMON_IGNORE_WARNINGS_PUSH
 TESSERACT_COMMON_IGNORE_WARNINGS_POP
 
 #include <tesseract_rosutils/conversions.h>
+#include <tesseract_rosutils/internal_node.h>
 #include <tesseract_rosutils/plotting.h>
 #include <tesseract_rosutils/utils.h>
 
@@ -693,6 +694,26 @@ TEST(TesseractROSPlottingUnit, MarkersReachLateSubscribersWithLatestTFStamp)  //
         EXPECT_EQ(marker.header.stamp.nanosec, 0U);
       }
     }
+  }
+  rclcpp::shutdown();
+}
+
+TEST(TesseractROSInternalNodeUnit, KeepsItsNameWhenTheProcessIsRenamed)  // NOLINT
+{
+  // This is what a launch file passes when it sets the name of a node and remaps a topic
+  const std::vector<const char*> args{ "unit", "--ros-args", "-r", "__node:=renamed", "-r", "from:=to" };
+  rclcpp::init(static_cast<int>(args.size()), args.data());
+  {
+    EXPECT_STREQ(std::make_shared<rclcpp::Node>("regular")->get_name(), "renamed");
+
+    auto node_1 = tesseract_rosutils::createInternalNode("internal_1", "/ns");
+    auto node_2 = tesseract_rosutils::createInternalNode("internal_2", "/ns");
+    EXPECT_STREQ(node_1->get_fully_qualified_name(), "/ns/internal_1");
+    EXPECT_STREQ(node_2->get_fully_qualified_name(), "/ns/internal_2");
+
+    // Other remappings still apply
+    auto publisher = node_1->create_publisher<visualization_msgs::msg::MarkerArray>("from", rclcpp::QoS(1));
+    EXPECT_STREQ(publisher->get_topic_name(), "/ns/to");
   }
   rclcpp::shutdown();
 }

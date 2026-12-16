@@ -35,6 +35,7 @@ TESSERACT_COMMON_IGNORE_WARNINGS_POP
 
 #include <tesseract/common/contact_allowed_validator.h>
 #include <tesseract/common/types.h>
+#include <tesseract_rosutils/internal_node.h>
 #include <tesseract_rosutils/utils.h>
 #include <tesseract_rosutils/plotting.h>
 #include <tesseract_monitoring/constants.h>
@@ -51,7 +52,7 @@ ContactMonitor::ContactMonitor(std::string monitor_namespace,
                                const std::string& joint_state_topic)
   : monitor_namespace_(std::move(monitor_namespace))
   , node_(node)
-  , internal_node_(std::make_shared<rclcpp::Node>("ContactMonitor_internal", node->get_fully_qualified_name()))
+  , internal_node_(tesseract_rosutils::createInternalNode("ContactMonitor_internal", node->get_fully_qualified_name()))
   , monitored_link_ids_(std::move(monitored_link_ids))
   , disabled_link_ids_(std::move(disabled_link_ids))
   , type_(type)

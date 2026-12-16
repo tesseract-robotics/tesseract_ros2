@@ -57,6 +57,7 @@ BOOST_BIND_NO_PLACEHOLDERS
 
 #include <chrono>
 #include <tesseract_monitoring/environment_monitor.h>
+#include <tesseract_rosutils/internal_node.h>
 #include <tesseract_rosutils/utils.h>
 
 namespace tesseract_monitoring
@@ -77,8 +78,8 @@ ROSEnvironmentMonitor::ROSEnvironmentMonitor(
     std::string robot_description,
     std::string monitor_namespace)
   : EnvironmentMonitor(std::move(monitor_namespace))
-  , internal_node_(std::make_shared<rclcpp::Node>("ROSEnvironmentMonitor_internal",
-                                                  node_base_interface->get_fully_qualified_name()))
+  , internal_node_(tesseract_rosutils::createInternalNode("ROSEnvironmentMonitor_internal",
+                                                          node_base_interface->get_fully_qualified_name()))
   , robot_description_(std::move(robot_description))
   , cb_group_(internal_node_->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive))
   , logger_{ internal_node_->get_logger().get_child(monitor_namespace_ + "_monitor") }
@@ -127,8 +128,8 @@ ROSEnvironmentMonitor::ROSEnvironmentMonitor(
     std::shared_ptr<tesseract::environment::Environment> env,
     std::string monitor_namespace)
   : EnvironmentMonitor(std::move(env), std::move(monitor_namespace))
-  , internal_node_(std::make_shared<rclcpp::Node>("ROSEnvironmentMonitor_internal",
-                                                  node_base_interface->get_fully_qualified_name()))
+  , internal_node_(tesseract_rosutils::createInternalNode("ROSEnvironmentMonitor_internal",
+                                                          node_base_interface->get_fully_qualified_name()))
   , cb_group_(internal_node_->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive))
   , logger_{ internal_node_->get_logger().get_child(monitor_namespace_ + "_monitor") }
 {

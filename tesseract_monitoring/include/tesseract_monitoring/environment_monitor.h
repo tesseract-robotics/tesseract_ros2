@@ -58,6 +58,7 @@ TESSERACT_COMMON_IGNORE_WARNINGS_POP
 #include <tesseract/environment/fwd.h>
 #include <tesseract/environment/environment_monitor.h>
 #include <tesseract_monitoring/current_state_monitor.h>
+#include <tesseract_rosutils/node_spinner.h>
 
 namespace tesseract_monitoring
 {
@@ -173,8 +174,7 @@ protected:
   bool enforce_next_state_update_{ false };  /// flag to enforce immediate state update in onStateUpdate()
 
   rclcpp::Node::SharedPtr internal_node_;
-  rclcpp::executors::MultiThreadedExecutor::SharedPtr internal_node_executor_;
-  std::shared_ptr<std::thread> internal_node_spinner_;
+  std::unique_ptr<tesseract_rosutils::NodeSpinner> internal_node_spinner_;
   std::string robot_description_;
 
   // variables for planning scene publishing
@@ -185,7 +185,9 @@ protected:
   std::unique_ptr<tf2_ros::StaticTransformBroadcaster> static_tf_broadcaster_;
   bool publish_tf_{};
 
-  // variables for monitored environment
+  // variables for monitored environment. The mutex protects the clients, because callbacks use them while another
+  // thread may stop monitoring.
+  std::mutex monitored_environment_mutex_;
   rclcpp::Subscription<tesseract_msgs::msg::EnvironmentState>::SharedPtr monitored_environment_subscriber_;
   rclcpp::Client<tesseract_msgs::srv::GetEnvironmentChanges>::SharedPtr get_monitored_environment_changes_client_;
   rclcpp::Client<tesseract_msgs::srv::ModifyEnvironment>::SharedPtr modify_monitored_environment_client_;
@@ -251,6 +253,19 @@ private:
   bool applyEnvironmentCommandsMessage(const std::string& id,
                                        int revision,
                                        const std::vector<tesseract_msgs::msg::EnvironmentCommand>& commands);
+
+  /**
+   * @brief Call a service of the monitored environment and wait for the response
+   * @param client One of the monitored environment clients
+   * @param request The service request
+   * @param description What is requested, for the error message
+   * @return The response, or nullptr if the service is not available yet, if it timed out or if monitoring was stopped
+   */
+  template <typename ServiceT>
+  typename ServiceT::Response::SharedPtr
+  callMonitoredEnvironment(const typename rclcpp::Client<ServiceT>::SharedPtr& client,
+                           typename ServiceT::Request::SharedPtr request,
+                           const std::string& description);
 
   // Keeps the robot state of the environment and last_robot_motion_time_ consistent for the publishing thread.
   // Lock this before locking the environment.

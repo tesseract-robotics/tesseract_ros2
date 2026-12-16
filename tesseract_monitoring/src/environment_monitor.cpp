@@ -58,6 +58,7 @@ BOOST_BIND_NO_PLACEHOLDERS
 #include <tesseract/environment/commands.h>
 
 #include <chrono>
+#include <future>
 #include <tesseract_monitoring/environment_monitor.h>
 #include <tesseract_rosutils/internal_node.h>
 #include <tesseract_rosutils/utils.h>
@@ -122,12 +123,7 @@ ROSEnvironmentMonitor::ROSEnvironmentMonitor(
     RCLCPP_WARN(logger_, "EnvironmentMonitor failed to initialize from URDF and SRDF");
   }
 
-  internal_node_executor_ = std::make_shared<rclcpp::executors::MultiThreadedExecutor>();
-  internal_node_spinner_ = std::make_shared<std::thread>([this]() {
-    internal_node_executor_->add_node(internal_node_);
-    internal_node_executor_->spin();
-    internal_node_executor_->remove_node(internal_node_);
-  });
+  internal_node_spinner_ = std::make_unique<tesseract_rosutils::NodeSpinner>(internal_node_);
 }
 
 ROSEnvironmentMonitor::ROSEnvironmentMonitor(const rclcpp::Node::SharedPtr& node,
@@ -151,12 +147,7 @@ ROSEnvironmentMonitor::ROSEnvironmentMonitor(
   {
     RCLCPP_WARN(logger_, "ENV passed to ros env monitor did not initialize");
   }
-  internal_node_executor_ = std::make_shared<rclcpp::executors::MultiThreadedExecutor>();
-  internal_node_spinner_ = std::make_shared<std::thread>([this]() {
-    internal_node_executor_->add_node(internal_node_);
-    internal_node_executor_->spin();
-    internal_node_executor_->remove_node(internal_node_);
-  });
+  internal_node_spinner_ = std::make_unique<tesseract_rosutils::NodeSpinner>(internal_node_);
 }
 
 ROSEnvironmentMonitor::~ROSEnvironmentMonitor()
@@ -164,11 +155,13 @@ ROSEnvironmentMonitor::~ROSEnvironmentMonitor()
   stopPublishingEnvironment();
   stopStateMonitor();
 
-  current_state_monitor_.reset();
-  env_->removeEventCallback(std::hash<ROSEnvironmentMonitor*>()(this));
-  env_ = nullptr;
-
+  // Wait for running callbacks, before releasing what they use
   shutdown();
+
+  current_state_monitor_.reset();
+  if (env_ != nullptr)  // Not created if the robot description parameter is missing
+    env_->removeEventCallback(std::hash<ROSEnvironmentMonitor*>()(this));
+  env_ = nullptr;
 }
 
 const std::string& ROSEnvironmentMonitor::getURDFDescription() const { return robot_description_; }
@@ -204,24 +197,20 @@ bool ROSEnvironmentMonitor::waitForConnection(std::chrono::duration<double> dura
 
 void ROSEnvironmentMonitor::shutdown()
 {
-  monitored_environment_subscriber_.reset();
-  get_monitored_environment_changes_client_.reset();
-  get_monitored_environment_information_client_.reset();
-  modify_monitored_environment_client_.reset();
+  // This drops requests in flight, otherwise stopping the spinner waits for the responses
+  if (monitored_environment_subscriber_)
+    stopMonitoringEnvironment();
+
+  // Wait for running callbacks, before releasing what they use. The spinner is only created at the end of the
+  // constructor, so it is null if construction bailed out early (e.g. the robot description parameter was missing, or
+  // env_->init() failed because a package:// mesh could not be resolved).
+  if (internal_node_spinner_)
+    internal_node_spinner_->stop();
+
   modify_environment_service_.reset();
   get_environment_changes_service_.reset();
   get_environment_information_service_.reset();
   save_scene_graph_service_.reset();
-
-  // The executor and spinner are only created at the end of the constructor. If construction bailed
-  // out early (e.g. the robot description parameter was missing, or env_->init() failed because a
-  // package:// mesh could not be resolved), these remain null while the object is otherwise fully
-  // constructed and later destroyed. Dereferencing them unconditionally here segfaults on teardown,
-  // so a failed-to-initialize monitor could not be torn down cleanly. Guard against that.
-  if (internal_node_executor_)
-    internal_node_executor_->cancel();
-  if (internal_node_spinner_ && internal_node_spinner_->joinable())
-    internal_node_spinner_->join();
 }
 
 bool ROSEnvironmentMonitor::initialize()
@@ -453,10 +442,20 @@ void ROSEnvironmentMonitor::environmentPublishingThread()
 
 void ROSEnvironmentMonitor::stopMonitoringEnvironment()
 {
-  get_monitored_environment_changes_client_.reset();
-  modify_monitored_environment_client_.reset();
-  get_monitored_environment_information_client_.reset();
   monitored_environment_subscriber_.reset();
+  {
+    // A callback may be waiting for a response, which wakes up when its request is dropped
+    std::scoped_lock lock(monitored_environment_mutex_);
+    if (get_monitored_environment_changes_client_)
+      get_monitored_environment_changes_client_->prune_pending_requests();
+    if (modify_monitored_environment_client_)
+      modify_monitored_environment_client_->prune_pending_requests();
+    if (get_monitored_environment_information_client_)
+      get_monitored_environment_information_client_->prune_pending_requests();
+    get_monitored_environment_changes_client_.reset();
+    modify_monitored_environment_client_.reset();
+    get_monitored_environment_information_client_.reset();
+  }
   RCLCPP_INFO(logger_, "Stopped monitoring environment.");
 }
 
@@ -477,36 +476,50 @@ void ROSEnvironmentMonitor::startMonitoringEnvironment(const std::string& monito
 
   stopMonitoringEnvironment();
 
-  get_monitored_environment_changes_client_ =
-      internal_node_->create_client<tesseract_msgs::srv::GetEnvironmentChanges>(monitored_environment_changes_service,
+  {
+    std::scoped_lock lock(monitored_environment_mutex_);
+    get_monitored_environment_changes_client_ =
+        internal_node_->create_client<tesseract_msgs::srv::GetEnvironmentChanges>(monitored_environment_changes_service,
 #if RCLCPP_VERSION_GTE(28, 0, 0)
-                                                                                rclcpp::ServicesQoS(),
+                                                                                  rclcpp::ServicesQoS(),
 #else
-                                                                                rmw_qos_profile_services_default,
+                                                                                  rmw_qos_profile_services_default,
 #endif
-                                                                                cb_group_);
-  modify_monitored_environment_client_ =
-      internal_node_->create_client<tesseract_msgs::srv::ModifyEnvironment>(monitored_environment_modify_service,
+                                                                                  cb_group_);
+    modify_monitored_environment_client_ =
+        internal_node_->create_client<tesseract_msgs::srv::ModifyEnvironment>(monitored_environment_modify_service,
 #if RCLCPP_VERSION_GTE(28, 0, 0)
-                                                                            rclcpp::ServicesQoS(),
+                                                                              rclcpp::ServicesQoS(),
 #else
-                                                                            rmw_qos_profile_services_default,
+                                                                              rmw_qos_profile_services_default,
 #endif
-                                                                            cb_group_);
-  get_monitored_environment_information_client_ =
-      internal_node_->create_client<tesseract_msgs::srv::GetEnvironmentInformation>(
-          monitored_environment_information_service,
+                                                                              cb_group_);
+    get_monitored_environment_information_client_ =
+        internal_node_->create_client<tesseract_msgs::srv::GetEnvironmentInformation>(
+            monitored_environment_information_service,
 #if RCLCPP_VERSION_GTE(28, 0, 0)
-          rclcpp::ServicesQoS(),
+            rclcpp::ServicesQoS(),
 #else
-          rmw_qos_profile_services_default,
+            rmw_qos_profile_services_default,
 #endif
-          cb_group_);
+            cb_group_);
+  }
 
   monitored_environment_subscriber_ = internal_node_->create_subscription<tesseract_msgs::msg::EnvironmentState>(
       monitored_environment_topic,
       rclcpp::ParameterEventsQoS(),
-      std::bind(&ROSEnvironmentMonitor::newEnvironmentStateCallback, this, std::placeholders::_1));  // NOLINT
+      [this](const tesseract_msgs::msg::EnvironmentState::ConstSharedPtr& env_msg) {
+        try
+        {
+          newEnvironmentStateCallback(env_msg);
+        }
+        catch (const rclcpp::exceptions::RCLErrorBase&)
+        {
+          // ROS may be shut down during this callback, after which creating the services and the timer throws
+          if (internal_node_->get_node_base_interface()->get_context()->is_valid())
+            throw;
+        }
+      });
 
   RCLCPP_INFO(logger_, "Monitoring external environment on '%s'", monitored_environment_topic.c_str());
 }
@@ -532,6 +545,50 @@ double ROSEnvironmentMonitor::getStateUpdateFrequency() const
  */
 static constexpr std::chrono::seconds MONITORED_ENV_SERVICE_TIMEOUT{ 60 };
 
+template <typename ServiceT>
+typename ServiceT::Response::SharedPtr
+ROSEnvironmentMonitor::callMonitoredEnvironment(const typename rclcpp::Client<ServiceT>::SharedPtr& client,
+                                                typename ServiceT::Request::SharedPtr request,
+                                                const std::string& description)
+{
+  typename rclcpp::Client<ServiceT>::SharedPtr client_copy;
+
+  // Send the request under the lock, so that stopMonitoringEnvironment either prevents it or drops it
+  std::unique_lock lock(monitored_environment_mutex_);
+  client_copy = client;
+  if (client_copy == nullptr)
+    return nullptr;
+
+  // A request that is sent before the service is discovered gets lost. The next state message tries again.
+  if (!client_copy->service_is_ready())
+    return nullptr;
+
+  auto future = client_copy->async_send_request(std::move(request));
+  lock.unlock();
+
+  if (future.wait_for(MONITORED_ENV_SERVICE_TIMEOUT) != std::future_status::ready)
+  {
+    client_copy->remove_pending_request(future);
+    RCLCPP_ERROR(logger_,
+                 "newEnvironmentStateCallback: Timed out waiting for monitored environment %s; will retry on the next "
+                 "state message.",
+                 description.c_str());
+    return nullptr;
+  }
+
+  try
+  {
+    return future.get();
+  }
+  catch (const std::future_error& e)
+  {
+    // stopMonitoringEnvironment dropped the request
+    if (e.code() != std::future_errc::broken_promise)
+      throw;
+    return nullptr;
+  }
+}
+
 void ROSEnvironmentMonitor::newEnvironmentStateCallback(
     const tesseract_msgs::msg::EnvironmentState::ConstSharedPtr env_msg)  // NOLINT
 {
@@ -543,16 +600,10 @@ void ROSEnvironmentMonitor::newEnvironmentStateCallback(
     get_env_info_req->flags = tesseract_msgs::srv::GetEnvironmentInformation::Request::COMMAND_HISTORY |
                               tesseract_msgs::srv::GetEnvironmentInformation::Request::KINEMATICS_INFORMATION;
 
-    auto gei_result_future = get_monitored_environment_information_client_->async_send_request(get_env_info_req);
-    if (gei_result_future.wait_for(MONITORED_ENV_SERVICE_TIMEOUT) != std::future_status::ready)
-    {
-      get_monitored_environment_information_client_->remove_pending_request(gei_result_future);
-      RCLCPP_ERROR_STREAM(logger_,
-                          "newEnvironmentStateCallback: Timed out waiting for monitored environment information; "
-                          "will retry on the next state message.");
+    auto gei_res = callMonitoredEnvironment<tesseract_msgs::srv::GetEnvironmentInformation>(
+        get_monitored_environment_information_client_, get_env_info_req, "information");
+    if (gei_res == nullptr)
       return;
-    }
-    auto gei_res = gei_result_future.get();
     if (!gei_res->success)
     {
       RCLCPP_ERROR_STREAM(logger_, "newEnvironmentStateCallback: Failed to get monitor environment information!");
@@ -589,16 +640,10 @@ void ROSEnvironmentMonitor::newEnvironmentStateCallback(
       auto get_env_changes_req = std::make_shared<tesseract_msgs::srv::GetEnvironmentChanges::Request>();
       get_env_changes_req->revision = static_cast<unsigned long>(env_->getRevision());
 
-      auto gec_result_future = get_monitored_environment_changes_client_->async_send_request(get_env_changes_req);
-      if (gec_result_future.wait_for(MONITORED_ENV_SERVICE_TIMEOUT) != std::future_status::ready)
-      {
-        get_monitored_environment_changes_client_->remove_pending_request(gec_result_future);
-        RCLCPP_ERROR_STREAM(logger_,
-                            "newEnvironmentStateCallback: Timed out waiting for monitored environment changes; "
-                            "will retry on the next state message.");
+      auto gec_res = callMonitoredEnvironment<tesseract_msgs::srv::GetEnvironmentChanges>(
+          get_monitored_environment_changes_client_, get_env_changes_req, "changes");
+      if (gec_res == nullptr)
         return;
-      }
-      auto gec_res = gec_result_future.get();
       if (gec_res->success)
       {
         if (!tesseract_rosutils::processMsg(*env_, gec_res->commands))
@@ -624,16 +669,10 @@ void ROSEnvironmentMonitor::newEnvironmentStateCallback(
             auto get_env_changes_req = std::make_shared<tesseract_msgs::srv::GetEnvironmentChanges::Request>();
             get_env_changes_req->revision = static_cast<unsigned long>(env_->getRevision());
 
-            auto gec_result_future = get_monitored_environment_changes_client_->async_send_request(get_env_changes_req);
-            if (gec_result_future.wait_for(MONITORED_ENV_SERVICE_TIMEOUT) != std::future_status::ready)
-            {
-              get_monitored_environment_changes_client_->remove_pending_request(gec_result_future);
-              RCLCPP_ERROR_STREAM(logger_,
-                                  "newEnvironmentStateCallback: Timed out waiting for monitored environment "
-                                  "changes; will retry on the next state message.");
+            auto gec_res = callMonitoredEnvironment<tesseract_msgs::srv::GetEnvironmentChanges>(
+                get_monitored_environment_changes_client_, get_env_changes_req, "changes");
+            if (gec_res == nullptr)
               return;
-            }
-            auto gec_res = gec_result_future.get();
             if (gec_res->success)
             {
               if (!tesseract_rosutils::processMsg(*env_, gec_res->commands))
@@ -663,16 +702,10 @@ void ROSEnvironmentMonitor::newEnvironmentStateCallback(
         modify_env_req->revision = env_msg->revision;
         if (tesseract_rosutils::toMsg(modify_env_req->commands, env_->getCommandHistory(), env_msg->revision))
         {
-          auto me_result_future = modify_monitored_environment_client_->async_send_request(modify_env_req);
-          if (me_result_future.wait_for(MONITORED_ENV_SERVICE_TIMEOUT) != std::future_status::ready)
-          {
-            modify_monitored_environment_client_->remove_pending_request(me_result_future);
-            RCLCPP_ERROR_STREAM(logger_,
-                                "newEnvironmentStateCallback: Timed out waiting for monitored environment modify; "
-                                "will retry on the next state message.");
+          auto me_res = callMonitoredEnvironment<tesseract_msgs::srv::ModifyEnvironment>(
+              modify_monitored_environment_client_, modify_env_req, "modify");
+          if (me_res == nullptr)
             return;
-          }
-          auto me_res = me_result_future.get();
           if (!me_res->success)
           {
             RCLCPP_ERROR_STREAM(logger_, "newEnvironmentStateCallback: Failed to update monitored environment!");
@@ -834,10 +867,11 @@ void ROSEnvironmentMonitor::startStateMonitor(const std::string& joint_states_to
     {
       std::scoped_lock lock(robot_state_mutex_);
       current_state_monitor_ = std::make_unique<CurrentStateMonitor>(env_, internal_node_);
-    }
 
-    current_state_monitor_->addUpdateCallback(
-        std::bind(&ROSEnvironmentMonitor::onJointStateUpdate, this, std::placeholders::_1));  // NOLINT
+      // Only once, because the state monitor may be calling its update callbacks when it is started again
+      current_state_monitor_->addUpdateCallback(
+          std::bind(&ROSEnvironmentMonitor::onJointStateUpdate, this, std::placeholders::_1));  // NOLINT
+    }
     current_state_monitor_->startStateMonitor(joint_states_topic);
 
     {

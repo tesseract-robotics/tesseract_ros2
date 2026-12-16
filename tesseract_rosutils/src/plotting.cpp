@@ -85,20 +85,11 @@ ROSPlotting::ROSPlotting(std::string root_link, std::string topic_namespace)
                                                                                                              "path",
                                                                                           plotting_qos);
 
-  internal_node_executor_ = std::make_shared<rclcpp::executors::SingleThreadedExecutor>();
-  internal_node_spinner_ = std::make_shared<std::thread>([this]() {
-    internal_node_executor_->add_node(internal_node_);
-    internal_node_executor_->spin();
-    internal_node_executor_->remove_node(internal_node_);
-  });
+  internal_node_spinner_ =
+      std::make_shared<NodeSpinner>(internal_node_, std::make_unique<rclcpp::executors::SingleThreadedExecutor>());
 }
 
-ROSPlotting::~ROSPlotting()
-{
-  internal_node_executor_->cancel();
-  if (internal_node_spinner_->joinable())
-    internal_node_spinner_->join();
-}
+ROSPlotting::~ROSPlotting() = default;
 
 bool ROSPlotting::isConnected() const { return true; }
 

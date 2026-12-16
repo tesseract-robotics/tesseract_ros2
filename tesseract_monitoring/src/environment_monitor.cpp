@@ -37,6 +37,7 @@
 #include <tesseract/common/macros.h>
 TESSERACT_COMMON_IGNORE_WARNINGS_PUSH
 #include <boost/algorithm/string.hpp>
+#include <algorithm>
 #include <optional>
 #include <utility>
 TESSERACT_COMMON_IGNORE_WARNINGS_POP
@@ -62,6 +63,18 @@ BOOST_BIND_NO_PLACEHOLDERS
 
 namespace tesseract_monitoring
 {
+namespace
+{
+/** @brief Check if two sets of joint transforms are exactly equal */
+bool isIdentical(const tesseract::common::JointIdTransformMap& lhs, const tesseract::common::JointIdTransformMap& rhs)
+{
+  return lhs.size() == rhs.size() && std::all_of(lhs.begin(), lhs.end(), [&rhs](const auto& joint) {
+           auto it = rhs.find(joint.first);
+           return it != rhs.end() && it->second.matrix() == joint.second.matrix();
+         });
+}
+}  // namespace
+
 ROSEnvironmentMonitor::ROSEnvironmentMonitor(const rclcpp::Node::SharedPtr& node,
                                              std::string robot_description,
                                              std::string monitor_namespace)
@@ -362,6 +375,10 @@ void ROSEnvironmentMonitor::environmentPublishingThread()
   rclcpp::Time robot_state_time = last_robot_motion_time_;
   rclcpp::Time previous_robot_motion_time = last_robot_motion_time_;
 
+  // The environment revision and floating joint values for which the static transforms were last published
+  std::optional<int> static_tf_revision;
+  tesseract::common::JointIdTransformMap static_tf_floating_joints;
+
   do  // NOLINT(cppcoreguidelines-avoid-do-while)
   {
     rclcpp::Rate rate(publish_environment_frequency_);
@@ -398,6 +415,19 @@ void ROSEnvironmentMonitor::environmentPublishingThread()
           robot_state_time = latest->second;
 
         tesseract_rosutils::toTransformMsgs(env_, robot_state_time, transforms, static_transforms);
+
+        // Static transforms are latched, so only publish them on change. This includes floating joints, which can move
+        // without changing the revision.
+        if (static_tf_revision == env_->getRevision() &&
+            isIdentical(static_tf_floating_joints, env_state.floating_joints))
+        {
+          static_transforms.clear();
+        }
+        else
+        {
+          static_tf_revision = env_->getRevision();
+          static_tf_floating_joints = env_state.floating_joints;
+        }
       }
     }
 

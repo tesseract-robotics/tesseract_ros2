@@ -11,6 +11,7 @@
 #include <trajectory_msgs/msg/joint_trajectory.hpp>
 #include <tesseract_msgs/msg/trajectory.hpp>
 #include <tesseract_rosutils/internal_node.h>
+#include <tesseract_rosutils/node_spinner.h>
 #include <tesseract_rosutils/utils.h>
 
 #include <rviz_common/display.hpp>
@@ -39,8 +40,7 @@ struct JointTrajectoryMonitorProperties::Implementation
   // public:
   std::shared_ptr<rclcpp::Node> rviz_node;
   std::shared_ptr<rclcpp::Node> node;
-  rclcpp::executors::MultiThreadedExecutor::SharedPtr internal_node_executor;
-  std::shared_ptr<std::thread> internal_node_spinner;
+  std::shared_ptr<tesseract_rosutils::NodeSpinner> internal_node_spinner;
   rviz_common::Display* parent;
   rviz_common::properties::Property* main_property;
 
@@ -242,9 +242,9 @@ JointTrajectoryMonitorProperties::JointTrajectoryMonitorProperties(rviz_common::
 
 JointTrajectoryMonitorProperties::~JointTrajectoryMonitorProperties()
 {
-  data_->internal_node_executor->cancel();
-  if (data_->internal_node_spinner->joinable())
-    data_->internal_node_spinner->join();
+  // Only created once the display is initialized
+  if (data_->internal_node_spinner != nullptr)
+    data_->internal_node_spinner->stop();
 }
 
 void JointTrajectoryMonitorProperties::onInitialize(rviz_common::DisplayContext* context)
@@ -257,12 +257,7 @@ void JointTrajectoryMonitorProperties::onInitialize(rviz_common::DisplayContext*
   data_->legacy_joint_trajectory_topic_property->initialize(ros_node_abstraction);
   data_->tesseract_joint_trajectory_topic_property->initialize(ros_node_abstraction);
 
-  data_->internal_node_executor = std::make_shared<rclcpp::executors::MultiThreadedExecutor>();
-  data_->internal_node_spinner = std::make_shared<std::thread>([this]() {
-    data_->internal_node_executor->add_node(data_->node);
-    data_->internal_node_executor->spin();
-    data_->internal_node_executor->remove_node(data_->node);
-  });
+  data_->internal_node_spinner = std::make_shared<tesseract_rosutils::NodeSpinner>(data_->node);
 
   onLegacyJointTrajectoryTopicConnect();
   onTesseractJointTrajectoryTopicConnect();

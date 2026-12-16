@@ -111,7 +111,10 @@ void CurrentStateMonitor::startStateMonitor(const std::string& joint_states_topi
 {
   if (!state_monitor_started_ && env_)
   {
-    joint_time_.clear();
+    {
+      std::scoped_lock slock(state_update_lock_);
+      joint_time_.clear();
+    }
     if (joint_states_topic.empty())
     {
       RCLCPP_ERROR(node_->get_logger(), "The joint states topic cannot be an empty string");

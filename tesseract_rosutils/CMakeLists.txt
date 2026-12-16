@@ -21,7 +21,7 @@ find_package(tesseract_msgs REQUIRED)
 
 # Load variable for clang tidy args, compiler options and cxx version
 tesseract_variables()
-add_library(${PROJECT_NAME} SHARED src/plotting.cpp src/conversions.cpp src/internal_node.cpp src/log_record_handler.cpp src/utils.cpp)
+add_library(${PROJECT_NAME} SHARED src/plotting.cpp src/conversions.cpp src/internal_node.cpp src/log_record_handler.cpp src/node_spinner.cpp src/utils.cpp)
 target_link_libraries(${PROJECT_NAME}
   PUBLIC
     rclcpp::rclcpp

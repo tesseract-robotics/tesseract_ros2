@@ -17,6 +17,8 @@
   <depend>tesseract</depend>
   <depend>tesseract_msgs</depend>
   <depend>tesseract_rosutils</depend>
+
+  <test_depend>tf2_msgs</test_depend>
   
   <export>
     <build_type>ament_cmake</build_type>

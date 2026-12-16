@@ -37,6 +37,7 @@
 #include <tesseract/common/macros.h>
 TESSERACT_COMMON_IGNORE_WARNINGS_PUSH
 #include <boost/algorithm/string.hpp>
+#include <optional>
 #include <utility>
 TESSERACT_COMMON_IGNORE_WARNINGS_POP
 
@@ -357,6 +358,10 @@ void ROSEnvironmentMonitor::environmentPublishingThread()
 
   RCLCPP_INFO(logger_, "Published the Tesseract Environment State for: '%s'", start_msg.id.c_str());
 
+  // The time at which the robot was last known to be in the state of the environment
+  rclcpp::Time robot_state_time = last_robot_motion_time_;
+  rclcpp::Time previous_robot_motion_time = last_robot_motion_time_;
+
   do  // NOLINT(cppcoreguidelines-avoid-do-while)
   {
     rclcpp::Rate rate(publish_environment_frequency_);
@@ -366,6 +371,13 @@ void ROSEnvironmentMonitor::environmentPublishingThread()
     std::vector<geometry_msgs::msg::TransformStamped> static_transforms;
 
     {
+      std::scoped_lock robot_state_lock(robot_state_mutex_);
+
+      // Get the latest joint state before locking the environment, because the state monitor locks in that order
+      std::optional<std::pair<tesseract::scene_graph::SceneState, rclcpp::Time>> latest;
+      if (publish_tf_ && current_state_monitor_)
+        latest = current_state_monitor_->getCurrentStateAndTime();
+
       auto lock_read = env_->lockRead();
 
       tesseract_rosutils::toMsg(msg, *env_);
@@ -374,7 +386,18 @@ void ROSEnvironmentMonitor::environmentPublishingThread()
 
       if (publish_tf_)
       {
-        tesseract_rosutils::toTransformMsgs(env_, last_robot_motion_time_, transforms, static_transforms);
+        const tesseract::scene_graph::SceneState env_state = env_->getState();
+
+        // Compare nanoseconds, because comparing times of different clock types throws
+        if (last_robot_motion_time_.nanoseconds() != previous_robot_motion_time.nanoseconds())
+          robot_state_time = previous_robot_motion_time = last_robot_motion_time_;
+
+        // While the robot stands still only the time of the joint states advances. Only use that time if the
+        // environment is in that state, as joint states are applied to the environment at a limited rate.
+        if (latest && latest->second.nanoseconds() > 0 && latest->first.joints == env_state.joints)
+          robot_state_time = latest->second;
+
+        tesseract_rosutils::toTransformMsgs(env_, robot_state_time, transforms, static_transforms);
       }
     }
 
@@ -777,7 +800,10 @@ void ROSEnvironmentMonitor::startStateMonitor(const std::string& joint_states_to
   if (env_)
   {
     if (!current_state_monitor_)
+    {
+      std::scoped_lock lock(robot_state_mutex_);
       current_state_monitor_ = std::make_unique<CurrentStateMonitor>(env_, internal_node_);
+    }
 
     current_state_monitor_->addUpdateCallback(
         std::bind(&ROSEnvironmentMonitor::onJointStateUpdate, this, std::placeholders::_1));  // NOLINT
@@ -788,6 +814,10 @@ void ROSEnvironmentMonitor::startStateMonitor(const std::string& joint_states_to
       if (dt_state_update_.nanoseconds() > 0)
         publish_ = true;
     }
+
+    // Was cancelled by stopStateMonitor, without it a pending state update is only applied when the robot moves again
+    if (publish_ && state_update_timer_)
+      state_update_timer_->reset();
   }
   else
   {
@@ -912,10 +942,10 @@ void ROSEnvironmentMonitor::updateEnvironmentWithCurrentState()
                            missing_str.c_str());
     }
 
-    last_update_time_ = last_robot_motion_time_ = current_state_monitor_->getCurrentStateTime();
+    std::scoped_lock lock(robot_state_mutex_);
+    const auto [env_state, env_state_time] = current_state_monitor_->getCurrentStateAndTime();
+    last_update_time_ = last_robot_motion_time_ = env_state_time;
     RCLCPP_DEBUG_STREAM(logger_, "robot state update " << fmod(last_robot_motion_time_.seconds(), 10.));
-
-    auto env_state = current_state_monitor_->getCurrentState();
 
     env_->setState(env_state.joints, env_state.floating_joints);
   }

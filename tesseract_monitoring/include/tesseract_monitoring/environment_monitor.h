@@ -252,6 +252,10 @@ private:
                                        int revision,
                                        const std::vector<tesseract_msgs::msg::EnvironmentCommand>& commands);
 
+  // Keeps the robot state of the environment and last_robot_motion_time_ consistent for the publishing thread.
+  // Lock this before locking the environment.
+  std::mutex robot_state_mutex_;
+
   // Lock for state_update_pending_ and dt_state_update_
   std::mutex state_pending_mutex_;
 

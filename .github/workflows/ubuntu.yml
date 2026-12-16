@@ -66,7 +66,8 @@ jobs:
             distro: kilted
             vcs-file: .github/workflows/dependencies.repos
     container:
-      image: ghcr.io/tesseract-robotics/tesseract_qt:${{ matrix.os }}-${{ needs.get-tag.outputs.major }}.${{ needs.get-tag.outputs.minor }}
+      # Releases build against the matching release image, everything else needs the dependencies' master
+      image: ghcr.io/tesseract-robotics/tesseract_qt:${{ matrix.os }}-${{ github.event_name == 'release' && format('{0}.{1}', needs.get-tag.outputs.major, needs.get-tag.outputs.minor) || 'master' }}
       env:
         DEBIAN_FRONTEND: noninteractive
         TZ: Etc/UTC

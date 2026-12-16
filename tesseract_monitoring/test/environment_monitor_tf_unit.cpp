@@ -58,9 +58,9 @@ protected:
     executor_.add_node(node_);
     joint_state_pub_ = node_->create_publisher<sensor_msgs::msg::JointState>(JOINT_STATES_TOPIC, rclcpp::QoS(20));
     tf_sub_ = node_->create_subscription<tf2_msgs::msg::TFMessage>(
-        "/tf", rclcpp::QoS(100), [this](tf2_msgs::msg::TFMessage::ConstSharedPtr msg) { tf_.push_back(*msg); });
+        "/tf", rclcpp::QoS(100), [this](const tf2_msgs::msg::TFMessage::ConstSharedPtr& msg) { tf_.push_back(*msg); });
     tf_static_sub_ = node_->create_subscription<tf2_msgs::msg::TFMessage>(
-        "/tf_static", rclcpp::QoS(100).transient_local(), [this](tf2_msgs::msg::TFMessage::ConstSharedPtr msg) {
+        "/tf_static", rclcpp::QoS(100).transient_local(), [this](const tf2_msgs::msg::TFMessage::ConstSharedPtr& msg) {
           tf_static_.push_back(*msg);
         });
 

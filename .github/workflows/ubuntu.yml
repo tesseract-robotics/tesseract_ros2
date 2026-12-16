@@ -16,6 +16,11 @@ on:
     types:
       - released
 
+# Supersede in-progress pull-request runs; queue everything else so two runs on one ref never race.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   get-tag:
     # Pre-job to fetch the latest tag
@@ -58,12 +63,12 @@ jobs:
             distro: jazzy
             vcs-file: .github/workflows/dependencies.repos
           - os: noble
-            distro: rolling
+            distro: kilted
             vcs-file: .github/workflows/dependencies.repos
     container:
-      image: ghcr.io/tesseract-robotics/tesseract_qt:${{ matrix.os }}-${{ needs.get-tag.outputs.major }}.${{ needs.get-tag.outputs.minor }}
+      # Releases build against the matching release image, everything else needs the dependencies' master
+      image: ghcr.io/tesseract-robotics/tesseract_qt:${{ matrix.os }}-${{ github.event_name == 'release' && format('{0}.{1}', needs.get-tag.outputs.major, needs.get-tag.outputs.minor) || 'master' }}
       env:
-        CCACHE_DIR: ${{ github.workspace }}/${{ matrix.distro }}/.ccache
         DEBIAN_FRONTEND: noninteractive
         TZ: Etc/UTC
     steps:
@@ -81,11 +86,11 @@ jobs:
           apt install -y ros-${{ matrix.distro }}-ros-base
 
       - name: Build and Tests
-        uses: tesseract-robotics/colcon-action@v14
+        uses: tesseract-robotics/colcon-action@v15
         with:
           before-script: source /opt/tesseract_qt/install/setup.bash && source /opt/ros/${{ matrix.distro }}/setup.bash
-          ccache-prefix: ${{ matrix.distro }}
+          ccache-prefix: ubuntu-${{ matrix.distro }}
           vcs-file: ${{ matrix.vcs-file }}
-          rosdep-install-args: -iry --skip-keys osqp-eigen
+          rosdep-install-args: -iry --skip-keys osqp_eigen
           target-path: target_ws/src
           target-args: --cmake-args -DCMAKE_BUILD_TYPE=Debug -DTESSERACT_ENABLE_TESTING=ON

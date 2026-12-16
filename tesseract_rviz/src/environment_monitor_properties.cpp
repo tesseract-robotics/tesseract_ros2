@@ -22,9 +22,12 @@
 #include <rviz_common/properties/enum_property.hpp>
 #include <rviz_common/panel_dock_widget.hpp>
 
-#include <unordered_map>
+#include <QMetaObject>
+#include <QPointer>
+#include <QThread>
 
 #include <tesseract/common/resource_locator.h>
+#include <tesseract/scene_graph/scene_state.h>
 #include <tesseract/environment/environment.h>
 #include <tesseract/environment/command.h>
 #include <tesseract/environment/commands.h>
@@ -99,25 +102,25 @@ EnvironmentMonitorProperties::EnvironmentMonitorProperties(rviz_common::Display*
   data_->environment_topic_property = new rviz_common::properties::RosTopicProperty(
       "Monitor Topic",
       "/tesseract_environment",
-      rosidl_generator_traits::data_type<tesseract_msgs::msg::EnvironmentState>(),
+      rosidl_generator_traits::name<tesseract_msgs::msg::EnvironmentState>(),
       "This will monitor this topic for environment changes.",
       data_->main_property,
       SLOT(onEnvironmentTopicChanged()),
       this);
 
-  data_->environment_snapshot_topic_property = new rviz_common::properties::RosTopicProperty(
-      "Snapshot Topic",
-      "/tesseract_environment_snapshot",
-      rosidl_generator_traits::data_type<tesseract_msgs::msg::Environment>(),
-      "This will monitor this topic for environment snapshots.",
-      data_->main_property,
-      SLOT(onEnvironmentSnapshotTopicChanged()),
-      this);
+  data_->environment_snapshot_topic_property =
+      new rviz_common::properties::RosTopicProperty("Snapshot Topic",
+                                                    "/tesseract_environment_snapshot",
+                                                    rosidl_generator_traits::name<tesseract_msgs::msg::Environment>(),
+                                                    "This will monitor this topic for environment snapshots.",
+                                                    data_->main_property,
+                                                    SLOT(onEnvironmentSnapshotTopicChanged()),
+                                                    this);
 
   data_->joint_state_topic_property =
       new rviz_common::properties::RosTopicProperty("Joint State Topic",
                                                     tesseract_monitoring::DEFAULT_JOINT_STATES_TOPIC.c_str(),
-                                                    rosidl_generator_traits::data_type<sensor_msgs::msg::JointState>(),
+                                                    rosidl_generator_traits::name<sensor_msgs::msg::JointState>(),
                                                     "This will monitor this topic for joint state changes.",
                                                     data_->main_property,
                                                     SLOT(onJointStateTopicChanged()),
@@ -141,6 +144,7 @@ void EnvironmentMonitorProperties::onInitialize(Ogre::SceneManager* scene_manage
   data_->node = std::make_shared<rclcpp::Node>(data_->parent->getNameStd() + "_EnvMonitor_Node",
                                                data_->rviz_node->get_fully_qualified_name());
   data_->environment_topic_property->initialize(ros_node_abstraction);
+  data_->environment_snapshot_topic_property->initialize(ros_node_abstraction);
   data_->joint_state_topic_property->initialize(ros_node_abstraction);
 
   data_->internal_node_executor = std::make_shared<rclcpp::executors::MultiThreadedExecutor>();
@@ -304,14 +308,30 @@ void EnvironmentMonitorProperties::onEnvironmentTopicChanged()
 
 void EnvironmentMonitorProperties::snapshotCallback(const tesseract_msgs::msg::Environment::SharedPtr msg)
 {
+  // This callback runs on a ROS executor thread. Marshal to this QObject's thread before doing
+  // any Qt/GUI-related work (including emitting signals connected to GUI components).
+  if (QThread::currentThread() != thread())
+  {
+    auto msg_copy = msg;
+    QPointer<EnvironmentMonitorProperties> guard(this);
+    QMetaObject::invokeMethod(
+        this,
+        [guard, msg_copy]() {
+          if (guard)
+            guard->snapshotCallback(msg_copy);
+        },
+        Qt::QueuedConnection);
+    return;
+  }
+
   if (data_->scene_manager == nullptr || data_->scene_node == nullptr)
     return;
 
   resetMonitor();
 
   tesseract::environment::Commands commands = tesseract_rosutils::fromMsg(msg->command_history);
-  std::unordered_map<std::string, double> jv;
-  tesseract::common::TransformMap fjv;
+  tesseract::scene_graph::SceneState::JointValues jv;
+  tesseract::common::JointIdTransformMap fjv;
   tesseract_rosutils::fromMsg(jv, msg->joint_states);
   tesseract_rosutils::fromMsg(fjv, msg->floating_joint_states);
   auto env = std::make_shared<tesseract::environment::Environment>();
@@ -319,7 +339,6 @@ void EnvironmentMonitorProperties::snapshotCallback(const tesseract_msgs::msg::E
   env->setResourceLocator(locator);
   if (env->init(commands))
   {
-    env->setState(jv);
     env->setState(jv, fjv);
 
     data_->monitor = std::make_unique<tesseract_monitoring::ROSEnvironmentMonitor>(

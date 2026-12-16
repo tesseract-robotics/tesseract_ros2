@@ -31,7 +31,6 @@ TESSERACT_COMMON_IGNORE_WARNINGS_PUSH
 #else
 #include <tf2_eigen/tf2_eigen.h>
 #endif
-#include <console_bridge/console.h>
 TESSERACT_COMMON_IGNORE_WARNINGS_POP
 
 #include <tesseract_planning_server/tesseract_planning_server.h>
@@ -55,6 +54,8 @@ TESSERACT_COMMON_IGNORE_WARNINGS_POP
 #include <tesseract/task_composer/planning/profiles/min_length_profile.h>
 #include <tesseract/time_parameterization/isp/iterative_spline_parameterization_profiles.h>
 
+#include <tesseract/common/types.h>
+#include <tesseract/scene_graph/scene_state.h>
 #include <tesseract/environment/environment.h>
 #include <tesseract/environment/environment_cache.h>
 
@@ -237,11 +238,11 @@ void TesseractPlanningServer::onMotionPlanningCallback(
 
   tesseract::environment::Environment::Ptr env = environment_cache_->getCachedEnvironment();
 
-  tesseract::scene_graph::SceneState env_state;
-  tesseract_rosutils::fromMsg(env_state.joints, goal->request.environment_state.joint_state);
+  tesseract::scene_graph::SceneState::JointValues joints;
+  tesseract_rosutils::fromMsg(joints, goal->request.environment_state.joint_state);
 
   env->applyCommands(tesseract_rosutils::fromMsg(goal->request.commands));
-  env->setState(env_state.joints);
+  env->setState(joints);
 
   // Store the initial state in the response for publishing trajectories
   tesseract::scene_graph::SceneState initial_state = env->getState();
@@ -269,8 +270,8 @@ void TesseractPlanningServer::onMotionPlanningCallback(
   try
   {
     const tesseract::task_composer::TaskComposerNode& task = planning_server_->getTask(plan_future->context->name);
-    tesseract::common::AnyPoly results = plan_future->context->data_storage->getData(task.getOutputKeys().get("progra"
-                                                                                                              "m"));
+    tesseract::common::AnyPoly results =
+        plan_future->context->data_storage->getData(task.getOutputPortMappings().single("program"));
     result->response.results = Serialization::toArchiveStringXML<tesseract::command_language::InstructionPoly>(
         results.as<tesseract::command_language::CompositeInstruction>());
   }
@@ -357,11 +358,11 @@ Eigen::Isometry3d TesseractPlanningServer::tfFindTCPOffset(const tesseract::comm
   if (manip_info.tcp_offset.index() == 1)
     throw std::runtime_error("tfFindTCPOffset: TCP offset is not a string!");
 
-  if (manip_info.tcp_frame.empty())
-    throw std::runtime_error("tfFindTCPOffset: TCP offset is empty!");
+  if (!manip_info.tcp_frame.isValid())
+    throw std::runtime_error("tfFindTCPOffset: TCP frame is empty!");
 
-  const std::string& tcp_frame = manip_info.tcp_frame;
-  const std::string& tcp_name = std::get<0>(manip_info.tcp_offset);
+  const std::string& tcp_frame = manip_info.tcp_frame.name();
+  const std::string& tcp_name = std::get<0>(manip_info.tcp_offset).name();
 
   auto tcp_msg = tf_buffer_->lookupTransform(tcp_frame, tcp_name, tf2::TimePointZero);
   return tf2::transformToEigen(tcp_msg.transform);

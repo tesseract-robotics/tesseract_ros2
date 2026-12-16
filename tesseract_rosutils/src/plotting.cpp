@@ -31,6 +31,7 @@ TESSERACT_COMMON_IGNORE_WARNINGS_PUSH
 #include <rclcpp/rclcpp.hpp>
 TESSERACT_COMMON_IGNORE_WARNINGS_POP
 
+#include <tesseract_rosutils/internal_node.h>
 #include <tesseract_rosutils/plotting.h>
 #include <tesseract_rosutils/utils.h>
 
@@ -62,7 +63,7 @@ ROSPlotting::ROSPlotting(std::string root_link, std::string topic_namespace)
   // Create a unique name for the node
   char node_name[45];                                                                         // NOLINT
   snprintf(node_name, sizeof(node_name), "%s_%zx", NODE_ID, reinterpret_cast<size_t>(this));  // NOLINT
-  internal_node_ = std::make_shared<rclcpp::Node>(node_name);
+  internal_node_ = createInternalNode(node_name);
 
   // Transient local so that subscribers which join late still receive what was plotted before
   const rclcpp::QoS plotting_qos = rclcpp::QoS(20).transient_local();

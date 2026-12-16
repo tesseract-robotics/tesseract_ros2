@@ -514,6 +514,8 @@ tesseract::task_composer::TaskComposerNodeInfo fromMsg(const tesseract_msgs::msg
 
 /**
  * @brief Converts a tesseract::common::JointTrajectory msg to a trajectory_msgs::msg::JointTrajectory object
+ * @details Velocities, accelerations and effort are left empty unless at least one state in the trajectory provides
+ * them. If provided by only some of the states or joints, the missing values are set to zero.
  * @param joint_trajectory Input JointTrajectory msg
  * @return Resulting Tesseract
  */

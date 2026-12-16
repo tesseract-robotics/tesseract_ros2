@@ -2386,14 +2386,27 @@ trajectory_msgs::msg::JointTrajectory toMsg(const tesseract::common::JointTrajec
   last_point.positions = std::vector<double>(initial_points.data(),
                                              initial_points.data() + (initial_points.rows() * initial_points.cols()));
   result.joint_names = joint_names;
+
+  // Only populate the quantities the trajectory provides, because controllers reject quantities they do not support.
+  // This is decided for the whole trajectory, so a quantity is either present in every point or in none.
+  const bool has_velocity = std::any_of(
+      joint_trajectory.begin(), joint_trajectory.end(), [](const auto& s) { return s.velocity.size() > 0; });
+  const bool has_acceleration = std::any_of(
+      joint_trajectory.begin(), joint_trajectory.end(), [](const auto& s) { return s.acceleration.size() > 0; });
+  const bool has_effort =
+      std::any_of(joint_trajectory.begin(), joint_trajectory.end(), [](const auto& s) { return s.effort.size() > 0; });
+
   std::vector<trajectory_msgs::msg::JointTrajectoryPoint> points;
   for (const auto& joint : joint_trajectory)
   {
     trajectory_msgs::msg::JointTrajectoryPoint current_point;
     current_point.positions = last_point.positions;
-    current_point.velocities = std::vector<double>(joint_names.size(), 0);
-    current_point.accelerations = std::vector<double>(joint_names.size(), 0);
-    current_point.effort = std::vector<double>(joint_names.size(), 0);
+    if (has_velocity)
+      current_point.velocities.resize(joint_names.size(), 0);
+    if (has_acceleration)
+      current_point.accelerations.resize(joint_names.size(), 0);
+    if (has_effort)
+      current_point.effort.resize(joint_names.size(), 0);
     current_point.time_from_start = rclcpp::Duration::from_seconds(joint.time);
     for (Eigen::Index j = 0; j < static_cast<Eigen::Index>(joint.joint_ids.size()); j++)
     {

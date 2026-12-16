@@ -1,6 +1,7 @@
 #include <tesseract/common/macros.h>
 TESSERACT_COMMON_IGNORE_WARNINGS_PUSH
 #include <gtest/gtest.h>
+#include <chrono>
 #include <memory>
 #include <Eigen/Eigen>
 TESSERACT_COMMON_IGNORE_WARNINGS_POP
@@ -26,6 +27,11 @@ TESSERACT_COMMON_IGNORE_WARNINGS_POP
 #include <tesseract_msgs/msg/transform_map.h>
 #include <sensor_msgs/msg/joint_state.hpp>
 #include <trajectory_msgs/msg/joint_trajectory.h>
+#include <visualization_msgs/msg/marker_array.hpp>
+
+#include <rclcpp/rclcpp.hpp>
+
+#include <tesseract/visualization/markers/axis_marker.h>
 
 using namespace tesseract::environment;
 using namespace tesseract::scene_graph;
@@ -654,6 +660,41 @@ TEST_F(TesseractROSUtilsUnit, ToEigenOrdersByJointId)  // NOLINT
   ASSERT_EQ(position.size(), 2);
   EXPECT_DOUBLE_EQ(position[0], 3.0);
   EXPECT_DOUBLE_EQ(position[1], 1.0);
+}
+
+TEST(TesseractROSPlottingUnit, MarkersReachLateSubscribersWithLatestTFStamp)  // NOLINT
+{
+  rclcpp::init(0, nullptr);
+  {
+    tesseract_rosutils::ROSPlotting plotter("base_link", "plotting_unit");
+    plotter.plotMarker(tesseract::visualization::AxisMarker(Eigen::Isometry3d::Identity()));
+
+    // Subscribe only after the marker was published
+    auto node = std::make_shared<rclcpp::Node>("plotting_unit_subscriber");
+    visualization_msgs::msg::MarkerArray::ConstSharedPtr received;
+    auto subscription = node->create_subscription<visualization_msgs::msg::MarkerArray>(
+        "plotting_unit/display_axes",
+        rclcpp::QoS(20).transient_local(),
+        [&received](visualization_msgs::msg::MarkerArray::ConstSharedPtr msg) { received = std::move(msg); });
+
+    rclcpp::executors::SingleThreadedExecutor executor;
+    executor.add_node(node);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (received == nullptr && std::chrono::steady_clock::now() < deadline)
+      executor.spin_once(std::chrono::milliseconds(100));
+
+    EXPECT_NE(received, nullptr);
+    if (received != nullptr)
+    {
+      EXPECT_EQ(received->markers.size(), 3U);
+      for (const auto& marker : received->markers)
+      {
+        EXPECT_EQ(marker.header.stamp.sec, 0);
+        EXPECT_EQ(marker.header.stamp.nanosec, 0U);
+      }
+    }
+  }
+  rclcpp::shutdown();
 }
 
 int main(int argc, char** argv)

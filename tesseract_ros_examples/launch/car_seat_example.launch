@@ -9,10 +9,10 @@
   <arg name="testing" default="false"/>
 
   <!-- Load universal robot description format (URDF) -->
-  <let name="robot_description_file" value="$(command 'xacro $(find-pkg-share tesseract_support)/urdf/car_seat_demo.xacro')" />
+  <let name="robot_description_file" value="$(command 'xacro $(find-pkg-share tesseract)/support/urdf/car_seat_demo.xacro')" />
 
   <!-- The semantic description that corresponds to the URDF -->
-  <let name="robot_description_semantic_file" value="$(command 'cat $(find-pkg-share tesseract_support)/urdf/car_seat_demo.srdf')" />
+  <let name="robot_description_semantic_file" value="$(command 'cat $(find-pkg-share tesseract)/support/urdf/car_seat_demo.srdf')" />
 
   <group unless="$(var testing)">
     <!-- If needed, broadcast static tf for robot root -->

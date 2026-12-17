@@ -1,5 +1,40 @@
 # Tesseract ROS 2
 
+## Build
+
+- Install a ROS2 distro (Kilted, for example)
+
+- Create a `colcon` workspace and clone this repository into its `src` directory
+
+    ```bash
+    cd <colcon_ws/src>
+    git clone git@github.com:tesseract-robotics/tesseract_ros2.git
+    ```
+
+- Clone `tesseract_ros2` dependencies. On `master`, import `dependencies_unstable.repos`; on a release tag, import `dependencies.repos`
+    ```bash
+    cd <colcon_ws>
+    vcs import src < src/tesseract_ros2/dependencies_unstable.repos
+    rosdep install --from-paths src -iry
+    ```
+
+- Build
+    ```bash
+    source /opt/ros/kilted/setup.bash
+    colcon build --symlink-install --packages-up-to tesseract_ros_examples \
+    --cmake-args -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_RENDERING=OFF
+    ```
+
+## Run an Example
+
+```bash
+cd <colcon_ws>
+source install/setup.bash
+ros2 launch tesseract_ros_examples basic_cartesian_example.launch.xml
+```
+
+## CI Status
+
 Platform             | CI Status
 ---------------------|:---------
 Ubuntu               | [![Build Status](https://github.com/tesseract-robotics/tesseract_ros2/workflows/Ubuntu/badge.svg)](https://github.com/tesseract-robotics/tesseract_ros2/actions)
@@ -45,18 +80,3 @@ The second is the environment monitor, which is the main environment which facil
 
 ### `tesseract_planning_server`
 This package contains a planning server supporting asynchronous execution of multiple planning requests.
-
-## Build
-- Create a `colcon` workspace and clone this repository into its `src` directory
-
-- Add the dependencies. On `master`, import `dependencies_unstable.repos`; on a release tag, import `dependencies.repos`
-    ```bash
-    cd <colcon_ws>
-    vcs import src < src/tesseract_ros2/dependencies_unstable.repos
-    rosdep install --from-paths src -iry
-    ```
-
-- Build
-    ```bash
-    colcon build --symlink-install --cmake-args -DTESSERACT_BUILD_FCL=OFF -DBUILD_RENDERING=OFF -DBUILD_STUDIO=OFF
-    ```

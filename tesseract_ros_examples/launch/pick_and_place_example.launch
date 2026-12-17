@@ -13,10 +13,10 @@
     <arg name="testing" default="false"/>
     
     <!-- Load Robot Model    -->
-    <let name="robot_description_file" value="$(command 'xacro $(find-pkg-share tesseract_support)/urdf/pick_and_place_plan.xacro')" />
+    <let name="robot_description_file" value="$(command 'xacro $(find-pkg-share tesseract)/support/urdf/pick_and_place_plan.xacro')" />
     
     <!-- Load Robot Semantic -->
-    <let name="robot_description_semantic_file" value="$(command 'cat $(find-pkg-share tesseract_support)/urdf/pick_and_place_plan.srdf')" />
+    <let name="robot_description_semantic_file" value="$(command 'cat $(find-pkg-share tesseract)/support/urdf/pick_and_place_plan.srdf')" />
     
     <group unless="$(var testing)">
       <!-- Launch planner node -->
